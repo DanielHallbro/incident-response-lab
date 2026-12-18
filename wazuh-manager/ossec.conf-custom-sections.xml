@@ -1,0 +1,115 @@
+<!--
+  Custom sections of /var/ossec/etc/ossec.conf on the Wazuh manager (10.0.6.1).
+  The stock parts of the file are left out. Secrets are replaced with REDACTED_*.
+-->
+
+<ossec_config>
+  <localfile>
+    <log_format>journald</log_format>
+    <location>journald</location>
+  </localfile>
+
+  <localfile>
+    <log_format>audit</log_format>
+    <location>/var/log/audit/audit.log</location>
+  </localfile>
+
+  <localfile>
+    <log_format>syslog</log_format>
+    <location>/var/ossec/logs/active-responses.log</location>
+  </localfile>
+
+</ossec_config>
+
+<ossec_config>
+  <!-- YARA scan and quarantine on FIM events in /home -->
+  <command>
+    <name>yara_linux</name>
+    <executable>yara.sh</executable>
+    <extra_args>-yara_path /usr/bin -yara_rules /opt/yara/rules/index.yar</extra_args>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+
+  <active-response>
+    <disabled>no</disabled>
+    <command>yara_linux</command>
+    <location>local</location>
+    <rules_id>100300,100301</rules_id>
+  </active-response>
+</ossec_config>
+
+<ossec_config>
+  <!-- Forward High/Critical alerts (level 12+) to Slack #daniel-alerts -->
+  <integration>
+    <name>slack</name>
+    <hook_url>REDACTED_SLACK_WEBHOOK</hook_url>
+    <level>12</level>
+    <alert_format>json</alert_format>
+  </integration>
+</ossec_config>
+
+<ossec_config>
+  <!-- VirusTotal hash lookup. Only the four custom FIM rules trigger it,
+       which keeps the number of API calls low (free tier: 4/min, 500/day). -->
+  <integration>
+    <name>virustotal</name>
+    <api_key>REDACTED_VIRUSTOTAL_API_KEY</api_key>
+    <rule_id>100300,100301,100302,100303</rule_id>
+    <alert_format>json</alert_format>
+  </integration>
+
+  <command>
+    <name>yara_windows</name>
+    <executable>yara.cmd</executable>
+    <extra_args>-yara_path C:\yara -yara_rules C:\yara\rules\index.yar</extra_args>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+
+  <active-response>
+    <disabled>no</disabled>
+    <command>yara_windows</command>
+    <location>local</location>
+    <rules_id>100302,100303</rules_id>
+  </active-response>
+
+</ossec_config>
+
+<ossec_config>
+  <!-- Network quarantine of Linux endpoints on confirmed malware (rules 100111/100112) -->
+  <command>
+    <name>isolate_linux</name>
+    <executable>isolate.sh</executable>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+  <active-response>
+    <disabled>no</disabled>
+    <command>isolate_linux</command>
+    <location>local</location>
+    <rules_id>100111,100112</rules_id>
+  </active-response>
+  <command>
+    <name>unisolate_linux</name>
+    <executable>unisolate.sh</executable>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+</ossec_config>
+
+<ossec_config>
+  <!-- Network quarantine of Windows endpoints on confirmed malware (rules 100111/100112) -->
+  <command>
+    <name>isolate_windows</name>
+    <executable>isolate.cmd</executable>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+  <active-response>
+    <disabled>no</disabled>
+    <command>isolate_windows</command>
+    <location>local</location>
+    <rules_id>100111,100112</rules_id>
+  </active-response>
+  <command>
+    <name>unisolate_windows</name>
+    <executable>unisolate.cmd</executable>
+    <timeout_allowed>no</timeout_allowed>
+  </command>
+</ossec_config>

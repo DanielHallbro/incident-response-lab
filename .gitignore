@@ -1,0 +1,21 @@
+# Secrets: the Slack webhook and VirusTotal API key never go in git
+.env
+.env.*
+*.key
+*.pem
+secrets/
+*.local
+
+# Malware samples, including the EICAR payloads used in the demo
+samples/
+*.quarantine
+
+# OS and editor noise
+.DS_Store
+.claude/
+
+# Working material, kept locally only
+docs/demo-runbook.md
+integrations/
+diagrams/*.excalidraw
+/Incident-flowchart-timestamps.png

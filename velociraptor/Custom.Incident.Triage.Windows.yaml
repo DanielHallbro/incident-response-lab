@@ -1,0 +1,72 @@
+name: Custom.Incident.Triage.Windows
+author: Daniel Hallbro
+description: |
+  Incident triage for the phishing chain on an isolated Windows endpoint.
+
+  Run as a hunt against the quarantined Windows host. Only the last
+  SinceMinutes are shown, so the notebook reads like a short report:
+  1. where the file came from (Mark of the Web), 2. the quarantined file,
+  3. Wazuh's response, 4. the connections left after isolation.
+
+type: CLIENT
+
+precondition: SELECT OS FROM info() WHERE OS = "windows"
+
+parameters:
+  - name: SinceMinutes
+    description: Only show evidence from the last N minutes (one take).
+    type: int
+    default: "30"
+  - name: QuarantineGlob
+    default: "C:/ProgramData/Wazuh/quarantine/*"
+  - name: MotwGlobs
+    type: json_array
+    default: '["C:/Users/*/Downloads/*:Zone.Identifier", "C:/ProgramData/Wazuh/quarantine/*:Zone.Identifier"]'
+  - name: ResponseLog
+    default: "C:/Program Files (x86)/ossec-agent/active-response/active-responses.log"
+
+export: |
+  LET Since = timestamp(epoch=now() - SinceMinutes * 60)
+
+sources:
+  - name: MarkOfTheWeb
+    description: |
+      Where the file came from. Windows tags every download with a
+      Zone.Identifier stream; HostUrl is the address it was downloaded from.
+      The tag survives the move to quarantine. Read with the ntfs accessor.
+    query: |
+      LET Streams = SELECT OSPath, Mtime, read_file(filename=OSPath, accessor="ntfs") AS Data
+        FROM glob(globs=MotwGlobs, accessor="ntfs")
+        WHERE Mtime > Since
+      SELECT regex_replace(source=str(str=OSPath.Basename), re=''':Zone\.Identifier$''', replace="") AS File,
+             parse_string_with_regex(string=Data, regex='''HostUrl=(?P<V>[^\r\n\x00]+)''').V AS DownloadedFrom,
+             parse_string_with_regex(string=Data, regex='''ZoneId=(?P<V>[0-9]+)''').V AS ZoneId
+      FROM Streams
+
+  - name: QuarantinedFile
+    description: The file as Wazuh quarantined it. The SHA256 matches the Slack alert and VirusTotal.
+    query: |
+      SELECT Name AS QuarantinedFile, Mtime AS Time, Size,
+             hash(path=OSPath).SHA256 AS SHA256
+      FROM glob(globs=QuarantineGlob)
+      WHERE NOT IsDir AND Mtime > Since
+      ORDER BY Time
+
+  - name: WazuhResponse
+    description: Wazuh's own log on the endpoint, last 3 lines - the YARA hit, the quarantine move and the isolation.
+    query: |
+      LET All <= SELECT count() AS N, Line FROM parse_lines(filename=ResponseLog)
+        WHERE Line =~ "wazuh-yara|wazuh-quarantine" AND NOT Line =~ "Scan complete"
+      LET Total <= len(list=All)
+      SELECT Line FROM All WHERE N > Total - 3
+
+  - name: NetworkConnections
+    description: |
+      Open TCP connections after isolation. Expect the Wazuh agent to 10.0.6.1:1514
+      and Velociraptor to 10.0.6.40:8000. Connections to anything else are blocked.
+    query: |
+      LET Procs <= memoize(query={ SELECT str(str=Pid) AS Key, Name FROM pslist() }, key="Key")
+      SELECT get(item=Procs, field=str(str=Pid)).Name AS Process,
+             Laddr.IP AS LocalIP, Raddr.IP AS RemoteIP, Raddr.Port AS RemotePort
+      FROM netstat()
+      WHERE Status =~ "ESTAB" AND TypeString = "TCP"

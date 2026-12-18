@@ -1,0 +1,13 @@
+<!--
+  Excerpt from /var/ossec/etc/ossec.conf on the Ubuntu agent (001, 10.0.6.2).
+  /home is monitored in real time with whodata (auditd), which feeds rules
+  100300/100301 on the manager and from there the YARA active response.
+-->
+<syscheck>
+  <frequency>43200</frequency>
+  <directories>/usr/bin,/usr/sbin</directories>
+  <directories>/bin,/sbin,/boot</directories>
+  <directories realtime="yes" whodata="yes" report_changes="yes">/etc</directories>
+  <directories realtime="yes" whodata="yes">/home</directories>
+  <directories realtime="yes" whodata="yes" report_changes="yes">/var/ossec/etc</directories>
+</syscheck>

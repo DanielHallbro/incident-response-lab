@@ -1,0 +1,3 @@
+# Custom Snort rule: TCP port scan (MITRE T1595.001).
+# One alert per source when 20 SYN packets hit the home net within 3 seconds.
+alert tcp any any -> $HOME_NET any (msg:"Possible TCP port scan detected"; flags:S; threshold:type both, track by_src, count 20, seconds 3; reference:url,attack.mitre.org/techniques/T1595/001/; classtype:attempted-recon; sid:1000005; rev:1;)

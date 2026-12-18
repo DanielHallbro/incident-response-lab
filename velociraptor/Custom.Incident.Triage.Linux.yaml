@@ -1,0 +1,110 @@
+name: Custom.Incident.Triage.Linux
+author: Daniel Hallbro
+description: |
+  Incident triage for the malware chain on an isolated Linux endpoint.
+
+  Run as a hunt against the quarantined Ubuntu host. Only the last
+  SinceMinutes are shown, so the notebook reads like a short report:
+  1. what ran (auditd), 2. the quarantined file, 3. Wazuh's response,
+  4. the connections left after isolation, 5. who was logged in.
+
+type: CLIENT
+
+precondition: SELECT OS FROM info() WHERE OS = "linux"
+
+parameters:
+  - name: SinceMinutes
+    description: Only show evidence from the last N minutes (one take).
+    type: int
+    default: "30"
+  - name: QuarantineGlob
+    default: "/var/ossec/quarantine/*"
+  - name: PayloadRegex
+    description: Paths that identify the payload in auditd PATH records.
+    default: "sysperf"
+  - name: AuthLog
+    default: "/var/log/auth.log"
+  - name: AuditLog
+    default: "/var/log/audit/audit.log"
+  - name: ResponseLog
+    default: "/var/ossec/logs/active-responses.log"
+  - name: ExcludeLoginIP
+    description: SSH logins from this IP are hidden (the SOC jump host). Empty shows all.
+    default: "10.0.6.1"
+
+export: |
+  LET Since = timestamp(epoch=now() - SinceMinutes * 60)
+
+sources:
+  - name: PayloadAuditTrail
+    description: |
+      What ran. Every command that touched the payload path, from auditd:
+      the download with its source URL, chmod +x, and Wazuh moving the file
+      to quarantine. The shell history would not show these, the commands ran
+      inside the piped install script.
+    query: |
+      LET Lines <= SELECT Line FROM parse_lines(filename=AuditLog)
+        WHERE Line =~ "type=(PATH|PROCTITLE)"
+      LET Touched <= SELECT parse_string_with_regex(string=Line,
+          regex='''audit\((?P<Id>[0-9.]+:[0-9]+)\)''').Id AS Id
+        FROM Lines
+        WHERE Line =~ "type=PATH" AND Line =~ PayloadRegex
+      SELECT * FROM foreach(
+        row={
+          SELECT parse_string_with_regex(string=Line,
+                   regex='''audit\((?P<Id>(?P<Epoch>[0-9]+)\.[0-9]+:[0-9]+)\).*proctitle=(?P<Hex>[0-9A-F]+)''') AS P
+          FROM Lines
+          WHERE Line =~ "type=PROCTITLE"
+        },
+        query={
+          SELECT timestamp(epoch=int(int=P.Epoch)) AS Time,
+                 regex_replace(source=unhex(string=P.Hex), re='''\x00''', replace=" ") AS CommandLine
+          FROM scope()
+          WHERE P.Id in Touched.Id
+        })
+      WHERE Time > Since
+      ORDER BY Time
+
+  - name: QuarantinedPayload
+    description: The file as Wazuh quarantined it. The SHA256 matches the Slack alert and VirusTotal.
+    query: |
+      SELECT Name AS QuarantinedFile, Mtime AS Time, Size,
+             hash(path=OSPath).SHA256 AS SHA256
+      FROM glob(globs=QuarantineGlob)
+      WHERE NOT IsDir AND Mtime > Since
+      ORDER BY Time
+
+  - name: WazuhResponse
+    description: Wazuh's own log on the endpoint, last 3 lines - the YARA hit, the quarantine move and the isolation.
+    query: |
+      LET All <= SELECT count() AS N, Line FROM parse_lines(filename=ResponseLog)
+        WHERE Line =~ "wazuh-yara|wazuh-quarantine" AND NOT Line =~ "Scan complete"
+      LET Total <= len(list=All)
+      SELECT Line FROM All WHERE N > Total - 3
+
+  - name: NetworkConnections
+    description: |
+      Open TCP connections after isolation. Expect wazuh-agentd to 10.0.6.1:1514
+      and velociraptor_client to 10.0.6.40:8000. A frozen SSH session can still be
+      listed until TCP times it out, but no packets get through.
+    query: |
+      LET Procs <= memoize(query={ SELECT str(str=Pid) AS Key, Name FROM pslist() }, key="Key")
+      SELECT get(item=Procs, field=str(str=Pid)).Name AS Process,
+             Laddr.IP AS LocalIP, Raddr.IP AS RemoteIP, Raddr.Port AS RemotePort
+      FROM netstat()
+      WHERE Status =~ "ESTAB" AND TypeString = "TCP"
+
+  - name: SshLogins
+    description: The last SSH logins to the server, newest first (SOC logins via the manager hidden).
+    query: |
+      SELECT * FROM foreach(
+        row={
+          SELECT parse_string_with_regex(string=Line,
+                   regex='''^(?P<Time>\S+) \S+ sshd\[[0-9]+\]: Accepted (?P<Method>\S+) for (?P<User>\S+) from (?P<SourceIP>\S+)''') AS P
+          FROM parse_lines(filename=AuthLog)
+          WHERE Line =~ '''sshd\[[0-9]+\]: Accepted'''
+        },
+        query={ SELECT timestamp(string=P.Time) AS Time, P.User AS User, P.SourceIP AS SourceIP FROM scope() })
+      WHERE NOT ExcludeLoginIP OR SourceIP != ExcludeLoginIP
+      ORDER BY Time DESC
+      LIMIT 3

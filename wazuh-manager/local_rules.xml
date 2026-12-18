@@ -1,0 +1,174 @@
+<!-- Local rules -->
+
+<!-- Modify it at your will. -->
+<!-- Copyright (C) 2015, Wazuh Inc. -->
+
+<!-- Example -->
+<group name="local,syslog,sshd,">
+
+  <!--
+  Dec 10 01:02:02 host sshd[1234]: Failed none for root from 1.1.1.1 port 1066 ssh2
+  -->
+  <rule id="100001" level="5">
+    <if_sid>5716</if_sid>
+    <srcip>1.1.1.1</srcip>
+    <description>sshd: authentication failed from IP 1.1.1.1.</description>
+    <group>authentication_failed,pci_dss_10.2.4,pci_dss_10.2.5,</group>
+  </rule>
+
+</group>
+
+<!-- Local rule -->
+<!-- Copyright (C) 2026, Daniel Hallbro. -->
+
+<group name="local,syslog,sshd,">
+  <!-- Alert for SSH login outside working hours (weekends) -->
+  <rule id="100066" level="15">
+    <if_sid>5715</if_sid>
+    <weekday>weekends</weekday>
+    <description>SEC-ALERT: $(dstuser) from $(srcip) logged in via SSH outside of working hours!</description>
+    <mitre>
+      <id>T1078</id>
+    </mitre>
+    <group>authentication_success,pci_dss_10.2.5,gpg13_7.1,gdpr_IV_32.2,</group>
+  </rule>
+</group>
+
+<!-- Local rule -->
+<!-- Copyright (C) 2026, Daniel Hallbro. -->
+
+<group name="local,syslog,sudo,">
+  <!-- Detect a reverse shell payload executed via sudo -->
+  <rule id="100076" level="15">
+    <if_sid>5400</if_sid>
+    <regex type="pcre2">(/dev/tcp/|nc -e|mkfifo|fsockopen|socket\.connect|pty\.spawn|bash -i)</regex>
+    <description>REVERSE-SHELL-ALERT: $(srcuser) executed a reverse shell payload via sudo: $(command)</description>
+    <mitre>
+      <id>T1059</id>
+    </mitre>
+    <group>privilege_escalation,command_and_control,pci_dss_10.2.5,</group>
+  </rule>
+</group>
+
+
+<group name="local,syscheck,">
+  <rule id="100100" level="12">
+    <if_sid>550,554</if_sid>
+    <field name="file">/var/ossec/etc/ossec.conf|/etc/audit/auditd.conf|/etc/audit/rules.d</field>
+    <description>Possible tampering with FIM or agent configuration detected</description>
+    <mitre>
+      <id>T1562.001</id>
+    </mitre>
+  </rule>
+</group>
+
+
+<!-- FIM in /home: triggers the YARA active response -->
+<group name="local,syscheck,">
+  <rule id="100300" level="7">
+    <if_sid>550</if_sid>
+    <field name="file">/home/</field>
+    <description>FIM: File modified in /home/ directory.</description>
+  </rule>
+
+  <rule id="100301" level="7">
+    <if_sid>554</if_sid>
+    <field name="file">/home/</field>
+    <description>FIM: File added to /home/ directory.</description>
+  </rule>
+</group>
+
+<!-- YARA scan results from yara.sh -->
+<group name="yara,">
+  <rule id="108000" level="0">
+    <decoded_as>yara_decoder</decoded_as>
+    <description>Yara grouping rule</description>
+  </rule>
+
+  <rule id="108001" level="13">
+    <if_sid>108000</if_sid>
+    <match>wazuh-yara: INFO - Scan result: </match>
+    <description>YARA: Positive match on "$(yara_scanned_file)"</description>
+  </rule>
+
+  <rule id="108002" level="15">
+    <if_sid>108000</if_sid>
+    <match>wazuh-yara: INFO - File quarantined:</match>
+    <description>YARA: Malicious file quarantined: "$(yara_scanned_file)" sha256: $(yara_sha256) | VirusTotal: https://www.virustotal.com/gui/file/$(yara_sha256)</description>
+  </rule>
+
+  <rule id="108003" level="12">
+    <if_sid>108000</if_sid>
+    <match>wazuh-yara: ERROR - </match>
+    <description>YARA: Active response failed, file was NOT scanned or quarantined</description>
+  </rule>
+
+  <!-- Last line of a successful YARA run. Level 3: not shown in Slack.
+       Rule 100112 hangs off it so 108001 and 108002 always reach Slack first. -->
+  <rule id="108005" level="3">
+    <if_sid>108000</if_sid>
+    <match>wazuh-yara: INFO - Scan complete:</match>
+    <description>YARA: scan and quarantine finished for "$(yara_scanned_file)"</description>
+  </rule>
+
+  <rule id="108004" level="5">
+    <if_sid>108000</if_sid>
+    <match>wazuh-yara: WARN - </match>
+    <description>YARA: Active response skipped a file or detected tampering during quarantine</description>
+  </rule>
+</group>
+
+<group name="syscheck,">
+  <rule id="100302" level="7">
+    <if_sid>554</if_sid>
+    <field name="file" type="pcre2">(?i)\\Users\\[^\\]+\\Downloads\\</field>
+    <description>FIM: new file in a user's Downloads folder (Windows) - $(file)</description>
+  </rule>
+  <rule id="100303" level="7">
+    <if_sid>550</if_sid>
+    <field name="file" type="pcre2">(?i)\\Users\\[^\\]+\\Downloads\\</field>
+    <description>FIM: file changed in a user's Downloads folder (Windows) - $(file)</description>
+  </rule>
+</group>
+
+<group name="virustotal,malware,">
+  <!-- VirusTotal positive on its own: enrichment only. Level 10 = dashboard, not Slack,
+       and no isolation. A single source is not enough to cut a host off the network. -->
+  <rule id="100110" level="10">
+    <if_sid>87105</if_sid>
+    <description>VirusTotal: $(virustotal.positives)/$(virustotal.total) engines flag $(virustotal.source.file)</description>
+    <mitre><id>T1204.002</id></mitre>
+  </rule>
+
+  <!-- Correlation: confirmed malware = VirusTotal positive AND a YARA match on the same
+       agent within 2 minutes, whichever finishes first. These two rules (level 15) go to
+       Slack and trigger the network isolation. ignore=60 keeps it to one alert per incident.
+       A rule can only print fields of the event that fired it: 100111 fires on the
+       VirusTotal result (VT fields), 100112 on the YARA "Scan complete" line (YARA fields). -->
+  <rule id="100111" level="15" timeframe="120" ignore="60">
+    <if_sid>100110</if_sid>
+    <if_matched_sid>108001</if_matched_sid>
+    <description>CONFIRMED MALWARE (YARA match + VirusTotal $(virustotal.positives)/$(virustotal.total) engines) | file: $(virustotal.source.file) | md5: $(virustotal.source.md5) | sha1: $(virustotal.sha1) | VT scan date: $(virustotal.scan_date) | report: $(virustotal.permalink) | action: host isolation</description>
+    <mitre><id>T1204.002</id></mitre>
+  </rule>
+
+  <rule id="100112" level="15" timeframe="120" ignore="60">
+    <if_sid>108005</if_sid>
+    <if_matched_sid>100110</if_matched_sid>
+    <description>CONFIRMED MALWARE (VirusTotal positive + YARA match) | file: $(yara_scanned_file) | YARA rules: $(yara_rule) | sha256: $(yara_sha256) | VirusTotal flagged this file on the same host within 2 min (rule 100110) | report: https://www.virustotal.com/gui/file/$(yara_sha256) | action: host isolation</description>
+    <mitre><id>T1204.002</id></mitre>
+  </rule>
+</group>
+
+<group name="active_response,quarantine,">
+  <rule id="100120" level="12">
+    <decoded_as>quarantine_decoder</decoded_as>
+    <match>Host isolated</match>
+    <description>Endpoint network-isolated by active response</description>
+  </rule>
+  <rule id="100121" level="5">
+    <decoded_as>quarantine_decoder</decoded_as>
+    <match>isolation lifted</match>
+    <description>Endpoint network isolation lifted</description>
+  </rule>
+</group>

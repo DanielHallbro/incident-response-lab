@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inbox - Lab Mail</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --panel: #ffffff; --line: #e3e5e8; --text: #1f2328; --muted: #66707a;
+    --accent: #2f6f5e; --accent-soft: #e6f0ed; --unread: #1f2328; --danger: #b42318;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { font: 14px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif; color: var(--text); background: var(--bg); }
+  .app { display: grid; grid-template-columns: 210px 360px 1fr; grid-template-rows: 52px 1fr; height: 100%; }
+
+  header { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 18px;
+           background: var(--panel); border-bottom: 1px solid var(--line); }
+  .logo { font-weight: 650; font-size: 16px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+  .logo-mark { width: 26px; height: 26px; border-radius: 6px; background: var(--accent); color: #fff;
+               display: grid; place-items: center; font-size: 13px; }
+  .search { flex: 0 1 420px; margin-left: 40px; padding: 8px 12px; border: 1px solid var(--line);
+            border-radius: 8px; background: var(--bg); color: var(--muted); }
+  .me { margin-left: auto; display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+            font-size: 12px; font-weight: 600; color: #fff; flex: none; }
+
+  nav { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 10px; }
+  .compose { width: 100%; padding: 10px; border: 0; border-radius: 8px; background: var(--accent);
+             color: #fff; font: inherit; font-weight: 600; margin-bottom: 14px; cursor: default; }
+  .folder { display: flex; justify-content: space-between; padding: 7px 10px; border-radius: 6px; color: var(--muted); }
+  .folder.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+  .list { background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+  .list-head { padding: 14px 16px 10px; font-weight: 650; font-size: 15px; border-bottom: 1px solid var(--line); }
+  .mail { display: grid; grid-template-columns: 34px 1fr auto; gap: 4px 10px; padding: 12px 16px;
+          border-bottom: 1px solid var(--line); cursor: pointer; }
+  .mail:hover { background: #f8f9fa; }
+  .mail.selected { background: var(--accent-soft); }
+  .mail .avatar { grid-row: 1 / span 3; }
+  .from { font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .mail.unread .from, .mail.unread .subject { font-weight: 700; color: var(--unread); }
+  .date { color: var(--muted); font-size: 12px; }
+  .subject { grid-column: 2 / -1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .snippet { grid-column: 2 / -1; color: var(--muted); font-size: 13px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .clip { color: var(--muted); font-size: 12px; }
+
+  .reader { overflow-y: auto; padding: 26px 34px; }
+  .reader h1 { font-size: 21px; font-weight: 600; margin: 0 0 18px; }
+  .meta { display: flex; gap: 12px; align-items: center; margin-bottom: 22px; }
+  .meta .avatar { width: 38px; height: 38px; font-size: 14px; }
+  .meta .who { font-weight: 600; }
+  .meta .addr, .meta .to { color: var(--muted); font-size: 13px; }
+  .meta .when { margin-left: auto; color: var(--muted); font-size: 13px; }
+  .body { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 22px 26px; max-width: 760px; }
+  .body p { margin: 0 0 12px; }
+  .attachments { margin-top: 18px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .att { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line);
+         border-radius: 8px; background: #fbfbfc; text-decoration: none; color: var(--text); min-width: 240px; }
+  .att:hover { border-color: var(--accent); background: var(--accent-soft); }
+  .att-icon { width: 34px; height: 40px; border-radius: 4px; background: var(--danger); color: #fff;
+              display: grid; place-items: center; font-size: 10px; font-weight: 700; }
+  .att-name { font-weight: 600; }
+  .att-size { color: var(--muted); font-size: 12px; }
+  .att-dl { margin-left: auto; color: var(--accent); font-weight: 600; font-size: 13px; }
+  .sig { color: var(--muted); font-size: 13px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="logo"><div class="logo-mark">LM</div>Lab Mail</div>
+    <div class="search">Search mail</div>
+    <div class="me"><span>daniel@labcorp.example</span><div class="avatar" style="background:#5b6b7a">DH</div></div>
+  </header>
+
+  <nav>
+    <button class="compose">New message</button>
+    <div class="folder active"><span>Inbox</span><span>2</span></div>
+    <div class="folder"><span>Starred</span></div>
+    <div class="folder"><span>Sent</span></div>
+    <div class="folder"><span>Drafts</span></div>
+    <div class="folder"><span>Archive</span></div>
+    <div class="folder"><span>Junk</span></div>
+  </nav>
+
+  <section class="list" id="list">
+    <div class="list-head">Inbox</div>
+  </section>
+
+  <main class="reader" id="reader"></main>
+</div>
+
+<script>
+const mails = [
+  {
+    id: "invoice", unread: true, color: "#b54708", initials: "AS",
+    from: "Accounts Receivable - Acme Supply", addr: "invoices@acme-supply.example",
+    date: "09:12", when: "Today, 09:12",
+    subject: "Invoice #4471 - payment overdue",
+    snippet: "Please find the overdue invoice attached. Payment must be received within 48 hours...",
+    body: `<p>Hello,</p>
+           <p>Our records show that invoice <b>#4471</b> (SEK 18,450.00) is now <b>14 days overdue</b>.</p>
+           <p>Please review the attached invoice and arrange payment within 48 hours to avoid a late fee
+              and a pause on further deliveries.</p>
+           <p>If payment has already been made, please reply with the transaction reference.</p>
+           <p>Kind regards,<br>Accounts Receivable<br>Acme Supply AB</p>`,
+    attachment: { name: "invoice.pdf", href: "invoice.pdf", size: "68 KB" }
+  },
+  {
+    id: "lunch", unread: true, color: "#2f6f5e", initials: "SK",
+    from: "Sara Karlsson", addr: "sara.karlsson@labcorp.example",
+    date: "08:47", when: "Today, 08:47",
+    subject: "Team lunch on Friday?",
+    snippet: "Hi all! Thinking of booking the Thai place at 12:00 on Friday, who is in?",
+    body: `<p>Hi all!</p><p>Thinking of booking the Thai place at 12:00 on Friday. Who is in?
+           Reply by Thursday so I can book a table.</p><p>/Sara</p>`
+  },
+  {
+    id: "it", unread: false, color: "#3b5ba5", initials: "IT",
+    from: "IT Service Desk", addr: "servicedesk@labcorp.example",
+    date: "Yesterday", when: "Yesterday, 16:05",
+    subject: "Planned maintenance Saturday 02:00-04:00",
+    snippet: "The file server will be unavailable during planned maintenance this Saturday...",
+    body: `<p>Hello,</p><p>The file server will be unavailable during planned maintenance on
+           Saturday between 02:00 and 04:00. No action is needed from you.</p><p>IT Service Desk</p>`
+  },
+  {
+    id: "hr", unread: false, color: "#6941c6", initials: "HR",
+    from: "HR Team", addr: "hr@labcorp.example",
+    date: "Mon", when: "Monday, 10:30",
+    subject: "Reminder: submit your time report",
+    snippet: "A friendly reminder to submit your time report for this month before the 25th.",
+    body: `<p>Hi,</p><p>A friendly reminder to submit your time report for this month before the 25th.</p>
+           <p>Thanks,<br>HR Team</p>`
+  }
+];
+
+const list = document.getElementById("list");
+const reader = document.getElementById("reader");
+
+function renderList(selectedId) {
+  list.querySelectorAll(".mail").forEach(n => n.remove());
+  for (const m of mails) {
+    const row = document.createElement("div");
+    row.className = "mail" + (m.unread ? " unread" : "") + (m.id === selectedId ? " selected" : "");
+    row.innerHTML = `
+      <div class="avatar" style="background:${m.color}">${m.initials}</div>
+      <div class="from">${m.from}</div>
+      <div class="date">${m.date}</div>
+      <div class="subject">${m.subject}${m.attachment ? ' <span class="clip">&#128206;</span>' : ""}</div>
+      <div class="snippet">${m.snippet}</div>`;
+    row.addEventListener("click", () => open(m.id));
+    list.appendChild(row);
+  }
+}
+
+function open(id) {
+  const m = mails.find(x => x.id === id);
+  m.unread = false;
+  renderList(id);
+  reader.innerHTML = `
+    <h1>${m.subject}</h1>
+    <div class="meta">
+      <div class="avatar" style="background:${m.color}">${m.initials}</div>
+      <div><div class="who">${m.from}</div><div class="addr">&lt;${m.addr}&gt;</div>
+           <div class="to">To: daniel@labcorp.example</div></div>
+      <div class="when">${m.when}</div>
+    </div>
+    <div class="body">${m.body}
+      ${m.attachment ? `
+        <div class="attachments">
+          <a class="att" href="${m.attachment.href}" download="${m.attachment.name}">
+            <div class="att-icon">PDF</div>
+            <div><div class="att-name">${m.attachment.name}</div><div class="att-size">${m.attachment.size}</div></div>
+            <div class="att-dl">Download</div>
+          </a>
+        </div>` : ""}
+    </div>`;
+}
+
+open("lunch");
+</script>
+</body>
+</html>
